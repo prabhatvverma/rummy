@@ -6,19 +6,14 @@ Paste this file and `index.html` into a new chat (or point the chat at the GitHu
 
 - **Rummy Table**: a free online 10-card rummy game for 2–4 players, playable on phones with no sign-up.
 - **Owner:** Prabhat Verma (GitHub `prabhatvverma`).
-- **Repo:** https://github.com/prabhatvverma/rummy (public; **empty as of 30 Nov 2026**).
-- **Target live URL:** https://prabhatvverma.github.io/rummy/ (GitHub Pages: main branch, root).
+- **Repo:** https://github.com/prabhatvverma/rummy (public, `main` branch).
+- **Live URL:** https://prabhatvverma.github.io/rummy/ (GitHub Pages: main branch, root).
 - **Code:** one self-contained file, `index.html` (~1,220 lines of HTML, CSS and JS, no build step). The only external script is PeerJS 1.5.5 from unpkg. Fonts are Rye and Libre Franklin from Google Fonts.
 - **Older version:** a Claude-hosted artifact needed players to log in to Claude. It is retired in favour of this public version.
 
 ### GitHub access status
 
-The repo is attached in Claude, but **pushes are refused**. To let Claude push:
-
-- install the Claude GitHub App on the repo: https://github.com/apps/claude/installations/select_target
-- or reconnect GitHub at https://claude.ai/customize/connectors?auth_start=github&auth_start_force=1
-
-Until then, upload by hand: on GitHub, **Add file → Upload files**. Then go to **Settings → Pages → Deploy from a branch → main / root**.
+The Claude GitHub App is installed on the repo, so Claude can push to `main`. Turning GitHub Pages settings on or off has to be done by the owner in **Settings → Pages**.
 
 ## 2. Architecture
 
@@ -54,7 +49,7 @@ Until then, upload by hand: on GitHub, **Add file → Upload files**. Then go to
 
 **Card ids:**
 - Normal cards are `"<rank>-<suit>-<deckIdx>"`. Rank is 1–13 with 1 = Ace; suit is S, H, D or C.
-- Printed jokers are `"J-X-<n>"`.
+- Single deck, so `deckIdx` is always 0. Printed jokers are `"J-X-0"` and `"J-X-1"`.
 - The wild rank comes from `G.wild`. If the wild card is a printed joker, aces are wild.
 
 ### Code map (section comments in `index.html`)
@@ -97,56 +92,17 @@ Until then, upload by hand: on GitHub, **Add file → Upload files**. Then go to
 - Reactions, text chat and voice chat.
 - Bots, spectators, reconnect after a reload, per-device stats.
 
-## 3. Next changes requested (30 Nov 2026)
+## 3. Change log
 
-### A. Use a single deck
+### 30 Nov 2026 (done, live)
+- **A. Single deck.** 52 cards + 2 printed jokers (54). `refillStock()` shuffles the discard pile (minus its top card) into a new deck when the stock runs out, and `drawStock()` returns `null` if nothing is left. Checked with 200 simulated bot-only games (2–4 players): no deadlocks, 54 unique cards at every step, 3 reshuffles.
+- **B. Animations.** `deal()` sets `dealId`, and `turnAt` is pushed back by `DEAL_MS` (2600 ms) so the first turn and the bots wait. When a client sees a new `dealId`, `dealAnim()` flies card backs from the deck to each player round-robin. The hand, the wild card and the first discard then flip in. Tapping the `#fx` overlay skips it. Every move now writes `G.act = {id, by, draw:"stock"|"pile", drawCard, disc}`, and `flyAct()` animates the draw and/or discard for all players. All animation is off with `prefers-reduced-motion`.
+- **C. Picked-card rule.** `G.picked` holds the card taken from the discard pile; `nextTurn` clears it. Discard and Show refuse that card with a toast, and it shows a NEW badge in the hand. `autoMove` and `botPlay` exclude it.
+- **D.** Published on GitHub Pages (main / root): https://prabhatvverma.github.io/rummy/
 
-**Current:** 2 decks plus 2 printed jokers (106 cards).
-
-**Wanted:** 1 deck of 52 plus 2 printed jokers (54 cards).
-
-- Change `newDeck()` to build one deck (`k` = 0 only) plus `J-X-0` and `J-X-1`.
-- Count check for 4 players: 54 − 40 dealt − 1 wild − 1 first discard = 12 cards in stock. The existing reshuffle of the discard pile (`drawStock`) covers running out. Make sure the reshuffle never leaves the stock empty when the discard pile has only 1 card. If both are exhausted, end the round as a draw, or deal with that some other way.
-- Sets can no longer contain duplicate cards of the same suit. No meld-logic change is needed.
-- Update the "How to play" text.
-- **Acceptance:** after a deal, a 4-player game has 54 unique card ids. Simulate 200 bot-only games and confirm there are no crashes and no empty-stock deadlocks.
-
-### B. Card-dealing animation
-
-At the start of each round, show the cards being dealt:
-
-- Card backs fly from the deck to each player: to their chip at the top, or to your own hand area. Deal round-robin, one card per player per pass, for 10 passes.
-- Then the wild joker card flips face up, and the first discard flips onto the pile.
-- Keep the whole thing to about 1.8–2.5 seconds.
-- Your own hand cards appear face down, then flip face up in order, with a soft tick sound per card.
-- Tapping skips the animation.
-- With `prefers-reduced-motion`, the animation is off.
-
-**Implementation:**
-- Add `G.dealId` (random, set in `deal()`). When a client sees a new `dealId`, it runs the animation once.
-- Use a fixed overlay layer and the Web Animations API, moving from the stock's bounding rect to each target rect.
-- Lock input while it runs (except tap-to-skip).
-- The turn timer for the first player starts after the animation: add about 2.5 seconds to `turnAt` in `deal()`.
-
-**Also wanted:**
-- Animate draws (a card back flies from the deck, or the face-up card from the pile, to the drawer's hand or chip).
-- Animate discards (the card flies from hand or chip to the pile), for every player, including bots.
-
-### C. A card picked from the discard pile can't be thrown back the same turn
-
-- Store `g.picked = cardId` when a player takes from the discard pile. Clear it in `nextTurn()`.
-- In `discard`: if the selected card equals `G.picked`, block it with a toast: "You picked this card from the pile — you can't throw it back this turn."
-- The same applies to the finishing card for **Show**.
-- Mark the picked card in the hand with a small "NEW" badge or outline.
-- `autoMove` (timeout) must pick its random discard from cards other than `picked`.
-- `botPlay` must exclude the picked card when choosing its discard and when trying shows.
-- **Acceptance:** UI test showing that after taking the discard the Discard button stays disabled with only that card selected (or a toast appears), and works with any other card selected.
-
-### D. Publish
-
-1. Push `index.html`, `README.md` and `CONTEXT.md` to `main`.
-2. Enable GitHub Pages: `gh api -X POST repos/prabhatvverma/rummy/pages -f "source[branch]=main" -f "source[path]=/"`, or have the owner do it in Settings.
-3. Verify the live URL loads.
+### Ideas not built yet
+- A TURN server for strict networks.
+- Optional 2-deck mode for 5–6 players.
 
 ## 4. How to test (the sandbox can't reach the real PeerJS cloud)
 
