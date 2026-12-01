@@ -202,6 +202,7 @@ table.res tr.gone td{opacity:.55}
     <div class="small" id="conn">Connecting to the table server…</div>
     <details><summary>How to play</summary><ul>
       <li>One deck of 52 cards plus 2 jokers. Everyone gets 10 cards. One face-up card sets the <b>wild joker</b> rank — those cards (★) and printed jokers act as any card.</li>
+      <li>If the deck runs out, all thrown cards except the top one are shuffled into a new deck.</li>
       <li>Your turn: draw from the deck or take the top discard, then discard one card. A card you take from the discard pile can't be thrown back on the same turn.</li>
       <li>Melds: <b>sequence</b> = 3+ cards in a row of one suit; <b>set</b> = 3–4 same rank, different suits. Ace is low (A‑2‑3) or high (Q‑K‑A).</li>
       <li><b>Show</b>: after drawing, pick a finishing card. Your other 10 cards must all be in melds, with at least 2 sequences and 1 of them pure (no jokers).</li>
@@ -749,7 +750,7 @@ function refillStock(g){
   if (g.stock.length || g.discard.length < 2) return;
   const top = g.discard.pop(); const d = g.discard;
   for (let i=d.length-1;i>0;i--){ const j = Math.floor(Math.random()*(i+1)); [d[i],d[j]] = [d[j],d[i]]; }
-  g.stock = d; g.discard = [top]; g.log = "Deck ran out — the discard pile was shuffled into a new deck.";
+  g.stock = d; g.discard = [top]; g.reshuffles = (g.reshuffles||0) + 1;
 }
 function drawStock(g, id){
   refillStock(g);
@@ -804,6 +805,8 @@ function takeOut(g, id, pen, msg){
   else if (g.players[g.turn].id===id) nextTurn(g);
 }
 function recordStats(){}
+// Save a move that may end the round.
+async function commitEnd(g){ return commit(g); }
 function recordMyStats(){
   if (!G || !amPlayer()) return;
   const st = myStats(); st.games++; if (G.winner===me) st.wins++; if (G.matchOver && G.champ===me) st.matches++;
@@ -1042,6 +1045,7 @@ function effects(prev){
     flyAct(G.act);
   }
   if (!G || !prev) { prevTop = G && G.discard ? G.discard[G.discard.length-1] : null; return; }
+  if (G.status==="playing" && (G.reshuffles||0) > (prev.reshuffles||0) && G.dealId===prev.dealId) { toast("Deck finished — thrown cards shuffled into a new deck"); sfx("pop"); }
   if (G.status==="playing") {
     const top = G.discard[G.discard.length-1];
     if (prev.status==="playing" && (top!==prevTop || G.stock.length!==prev.stock.length)) sfx("card");
@@ -1167,7 +1171,10 @@ setInterval(() => {
   const el = $("clock");
   if (G && G.status==="playing" && G.host===me && isBot(G.players[G.turn].id) && !busy && Date.now() >= G.turnAt) {
     const k = G.turnAt + ":" + G.turn;
-    if (botKey !== k) { botKey = k; setTimeout(() => { if (G && G.turnAt+":"+G.turn===k) botPlay(); }, 1400); }
+    if (botKey !== k) { botKey = k; setTimeout(() => {
+      if (!G || G.turnAt+":"+G.turn!==k) return;
+      try { botPlay(); } catch(e){ console.error("bot move failed", e); botKey = null; } // try again on the next tick
+    }, 1400); }
   }
   if (!G || G.status!=="playing" || !G.timer || !G.turnAt) { el.classList.add("hide"); return; }
   const elapsed = (Date.now()-G.turnAt)/1000, rem = Math.max(0, Math.min(G.timer, Math.ceil(G.timer-elapsed)));
@@ -1278,7 +1285,7 @@ function renderGame(){
   $("status").className = "status" + (mine?" me":"");
   const turnName = G.players[G.turn].name;
   $("statusTxt").textContent = spect ? `${turnName}'s turn` : out ? "You're out this round — watching." : mine ? (G.phase==="draw" ? "Your turn — draw from the deck or take the discard." : "Pick 1 card, then Discard — or Show to finish.") : `Waiting for ${turnName}…`;
-  $("skip").classList.toggle("hide", !(G.host===me && !mine && !isBot(G.players[G.turn].id)));
+  $("skip").classList.toggle("hide", !(G.host===me && !mine));
   $("arrange").textContent = G.assist!==false ? "Arrange" : "Sort";
   $("log").textContent = (G.match!=="single" ? `${mLabel(G.match)} · Round ${G.round}  —  ` : "") + (G.log || "");
   renderHand();

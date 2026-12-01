@@ -100,6 +100,11 @@ The Claude GitHub App is installed on the repo, so Claude can push to `main`. Tu
 - **C. Picked-card rule.** `G.picked` holds the card taken from the discard pile; `nextTurn` clears it. Discard and Show refuse that card with a toast, and it shows a NEW badge in the hand. `autoMove` and `botPlay` exclude it.
 - **D.** Published on GitHub Pages (main / root): https://prabhatvverma.github.io/rummy/
 
+### 1 Dec 2026 (fix)
+- **Bug:** `commitEnd` was lost in the peer-to-peer port. It broke bot shows (the table froze on a bot's turn), player shows, removing players, drop and leave. It's restored, and a lint check (`eslint no-undef`) now passes.
+- Bot moves are wrapped in try/catch and retried, and the host's Skip button also works on bots.
+- When the deck runs out and the discard pile is reshuffled, everyone sees a toast (`G.reshuffles` counter).
+
 ### Ideas not built yet
 - A TURN server for strict networks.
 - Optional 2-deck mode for 5–6 players.
