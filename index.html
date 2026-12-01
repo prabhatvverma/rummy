@@ -108,6 +108,19 @@ details li{margin:4px 0}
 @media(max-width:600px){.card{--w:52px}.card .mid{font-size:22px}.card .tl{font-size:14px}.card.big{--w:46px}.card.big .mid{font-size:17px}.slot{width:46px;height:65px}.grp .cards .card+.card{margin-left:-24px}.newgrp{width:52px;height:74px}.hand{gap:14px 8px}}
 @media(prefers-reduced-motion:reduce){.card{transition:none}}
 
+/* v5: results grouped by meld */
+.reveal.won{box-shadow:0 0 0 2px var(--gold) inset}
+.rhead{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.rpts{font-weight:800;color:var(--gold);white-space:nowrap}
+.reveal:not(.won) .rpts{color:var(--txt)}
+.rnote{margin-top:2px}
+.rgroups{display:flex;flex-wrap:wrap;gap:12px 14px;margin-top:8px}
+.rgrp{display:flex;flex-direction:column;align-items:center;gap:4px}
+.rgrp .cards{display:flex;flex-wrap:nowrap}
+.rgrp .cards .card+.card{margin-left:-16px}
+.rgrp.left .cards .card+.card{margin-left:-10px}
+.rgrp.dim .card{opacity:.75}
+.tag.bad{background:#8e1b25;color:#fff}
 /* v4: animations + picked card */
 #fx{position:fixed;inset:0;z-index:45;cursor:pointer}
 .fxskip{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#0009;color:var(--txt);font-size:13px;padding:4px 12px;border-radius:99px}
@@ -1315,6 +1328,58 @@ function renderHand(){
   $("discard").disabled = $("show").disabled = !canAct;
   $("group").disabled = sel.size<1;
 }
+// ---------- results: show each hand the way it was scored ----------
+// Put a meld's cards in a readable order; in sequences, wild cards sit in the gaps they fill.
+function orderMeld(ids, wr){
+  const t = meldType(ids, wr);
+  const cs = ids.map(parse);
+  const nat = t==="pure" ? cs : cs.filter(c=>!isJ(c,wr)), jok = t==="pure" ? [] : cs.filter(c=>isJ(c,wr));
+  if (t==="set" || !t) return [...nat.sort((a,b)=>"SHDC".indexOf(a.s)-"SHDC".indexOf(b.s)||a.r-b.r), ...jok].map(c=>c.id);
+  const lowSpan = rs => Math.max(...rs)-Math.min(...rs);
+  const rk = c => c.r;
+  const hi = nat.some(c=>c.r===1) && nat.length>1 && lowSpan(nat.map(c=>c.r===1?14:c.r)) < lowSpan(nat.map(rk));
+  const val = c => hi && c.r===1 ? 14 : c.r;
+  nat.sort((a,b)=>val(a)-val(b));
+  const out = []; let j = 0;
+  nat.forEach((c,i) => { if (i) for (let r=val(nat[i-1])+1; r<val(c) && j<jok.length; r++) out.push(jok[j++]); out.push(c); });
+  while (j<jok.length) out.push(jok[j++]);
+  return out.map(c=>c.id);
+}
+// Which arrangement decided this player's points (mirrors scoreHand).
+function scoredLayout(ids, wr, winner){
+  const P = prep(ids, wr), total = P.pts.reduce((a,b)=>a+b,0);
+  const A = solve(P,"show",true), B = solve(P,"pure",false);
+  if (winner || (A.cost < 1e9 && A.cost <= B.cost && A.cost < total)) return {groups:A.groups, left:A.left, note:""};
+  if (B.cost < total) return {groups:B.groups, left:B.left, note:"Only 1 sequence — sets don't count without a second sequence"};
+  const C = solve(P,"none",true);
+  return {groups:[], left:ids, shown:C.groups, note:"No pure sequence — so every card counts, even cards in sets"};
+}
+function revealHTML(p, wr){
+  const ids = G.hands[p.id] || [], win = p.id===G.winner;
+  const pts = G.roundPts && G.roundPts[p.id]!=null ? G.roundPts[p.id] : null;
+  const pen = G.pen && G.pen[p.id]!=null;
+  const L = pen ? {groups:[], left:ids, note: G.pen[p.id]===80 ? "Wrong show or left — fixed 80 points" : `Dropped — fixed ${G.pen[p.id]} points`} : scoredLayout(ids, wr, win);
+  const grp = (g, tag, cls="") => `<div class="rgrp ${cls}"><div class="cards">${g.map(id=>cardHTML(id,wr)).join("")}</div>${tag}</div>`;
+  const tagFor = g => { const t = meldType(g, wr); return t==="pure" ? '<span class="tag pure">Pure sequence</span>' : t==="seq" ? '<span class="tag ok">Sequence</span>' : '<span class="tag ok">Set</span>'; };
+  const gsum = g => g.reduce((s,id)=>s+cardPts(id,wr),0);
+  let groups = L.groups.map(g=>g.slice());
+  let leftIds = L.shown ? L.left.filter(id=>!L.shown.flat().includes(id)) : L.left.slice();
+  // spare jokers/wild cards belong in a sequence, not in "unmatched"
+  const spare = leftIds.filter(id=>isJ(parse(id),wr));
+  if (spare.length && groups.length) {
+    const host = groups.find(g=>meldType(g,wr)==="seq") || groups.find(g=>{ const t=meldType(g,wr); return t==="pure" && meldType([...g,...spare],wr); }) || groups.find(g=>meldType([...g,...spare],wr));
+    if (host) { host.push(...spare); leftIds = leftIds.filter(id=>!spare.includes(id)); }
+  }
+  let body = groups.map(g => grp(orderMeld(g,wr), tagFor(g))).join("");
+  if (L.shown && L.shown.length) body += L.shown.map(g => { const t = meldType(g,wr); return grp(orderMeld(g,wr), `<span class="tag bad">${t==="set"?"Set":"Sequence"} · ${gsum(g)} pts</span>`, "dim"); }).join("");
+  if (leftIds.length) {
+    const sorted = leftIds.slice().sort((a,b)=>cardPts(b,wr)-cardPts(a,wr));
+    const lp = leftIds.reduce((s,id)=>s+cardPts(id,wr),0);
+    body += grp(sorted, `<span class="tag bad">Unmatched · ${lp} pts</span>`, "left");
+  }
+  return `<div class="reveal ${win?"won":""}"><div class="rhead"><b>${p.id===me?"You":esc(p.name)}</b><span class="rpts">${win ? "Winner · 0 pts" : pts!=null ? pts+" pts" : ""}</span></div>
+    ${L.note ? `<div class="small rnote">${esc(L.note)}</div>` : ""}<div class="rgroups">${body}</div></div>`;
+}
 function renderOver(){
   view("over");
   const wr = wildRank(G), host = G.host===me, multi = G.match!=="single";
@@ -1326,7 +1391,8 @@ function renderOver(){
   const rows = all.slice().sort((a,b)=>(G.totals[a.id]||0)-(G.totals[b.id]||0));
   const status = id => (banned().includes(id) ? "Removed" : (G.elim||[]).includes(id) ? "Out of match" : !G.players.some(p=>p.id===id) ? "Sat out" : id===G.winner ? "Won round" : G.pen && G.pen[id]===80 ? "Wrong show / left" : G.pen && G.pen[id]!=null ? "Dropped" : "");
   $("resTbl").innerHTML = `<tr><th>Player</th><th>Result</th><th class="n">Round</th><th class="n">Total</th></tr>` + rows.map(p=>`<tr class="${G.matchOver && p.id===G.champ ? "champ":""} ${(G.elim||[]).includes(p.id)||banned().includes(p.id)?"gone":""}"><td>${p.id===me?"You":esc(p.name)}</td><td class="small">${status(p.id)}</td><td class="n">${G.roundPts && G.roundPts[p.id]!=null ? G.roundPts[p.id] : "–"}</td><td class="n">${G.totals[p.id]||0}</td></tr>`).join("");
-  $("reveal").innerHTML = G.players.map(p=>`<div class="reveal"><b>${p.id===me?"You":esc(p.name)}</b> <span class="small">${G.roundPts ? G.roundPts[p.id]+" pts" : ""}</span><div class="cards">${(G.hands[p.id]||[]).map(id=>cardHTML(id,wr)).join("")}</div></div>`).join("");
+  const order = [...G.players].sort((a,b)=>(a.id===G.winner?-1:b.id===G.winner?1:0));
+  $("reveal").innerHTML = order.map(p => revealHTML(p, wr)).join("");
   $("again").textContent = G.matchOver ? "New match" : "Next round";
   $("again").classList.toggle("hide", !host);
   $("lobby2").classList.toggle("hide", !host);

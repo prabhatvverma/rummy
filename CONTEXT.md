@@ -105,6 +105,14 @@ The Claude GitHub App is installed on the repo, so Claude can push to `main`. Tu
 - Bot moves are wrapped in try/catch and retried, and the host's Skip button also works on bots.
 - When the deck runs out and the discard pile is reshuffled, everyone sees a toast (`G.reshuffles` counter).
 
+### 1 Dec 2026 (results screen)
+- After a round, each hand is shown the way it was scored (`revealHTML`, `scoredLayout`, `orderMeld`):
+  - melds are grouped and labelled Pure sequence, Sequence or Set
+  - wild cards sit in the gaps they fill, and spare jokers join a sequence
+  - leftover cards are grouped as "Unmatched · N pts"
+  - a short note explains special cases: no pure sequence (sets show their own points, because they still count), only 1 sequence, drop, or wrong show
+  - the winner is listed first
+
 ### Ideas not built yet
 - A TURN server for strict networks.
 - Optional 2-deck mode for 5–6 players.
